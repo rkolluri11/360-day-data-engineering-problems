@@ -1,0 +1,717 @@
+"""Shared seed data for Day 53: the same company database as Days 35-52,
+unchanged - the seed is Day 52's seed verbatim (orders 8 rows $81,000
+with order 7 NULL, employees 13, departments 5 rows - Engineering,
+Sales, Data, HR, Operations - crm_contacts 8 rows / 4 distinct
+emails, page_views 10,000 rows, online_orders 4 rows $57,000,
+store_orders 4 rows $29,000). Day 53 adds nothing to the seed: the
+interview day runs against the employees table as it is. Every
+number below was checked against SQLite 3.45.1 in a prototype
+first:
+
+- Salaries (problems 1-2): 13 employees, 12 distinct salaries -
+  190,000 down to 75,000. Sorted distinct: 190000, 175000, 160000,
+  145000, 125000, 120000, 112000, 110000, 105000, 98000, 95000,
+  75000. 2nd highest is $175,000 (Irene Novak). Nth highest:
+  N=1 190000, N=3 160000 (Karen White), N=9 105000 (Mia Brown),
+  N=12 75000, N=13 NULL (only 12 distinct). Without DISTINCT the
+  9th raw row is $110,000 - the tie, counted twice. On a
+  one-salary table LIMIT 1 OFFSET 1 returns zero rows, while the
+  scalar-subquery form returns one row with NULL.
+- Top 3 per department (problem 3): DENSE_RANK() <= 3 gives 11
+  rows - Engineering Grace/Alice/Carol, Sales Irene/Frank/David,
+  Data Karen/Jack, HR Mia/Leo, Legal Nina alone.
+- Ranking functions (problem 4): the $110,000 tie in Engineering
+  (Bob Martinez, Henry Wong). ROW_NUMBER splits it - one gets
+  4th, the other 5th (which is which is arbitrary) - while RANK
+  and DENSE_RANK give both 4th. Top 4 in Engineering: ROW_NUMBER
+  keeps 4 names, DENSE_RANK keeps 5. Company-wide the functions
+  diverge after the tie: Mia Brown is RANK 10, DENSE_RANK 9.
+  Nina Patel is 5th overall under both.
+- The join trap (problem 5): INNER JOIN employees to departments
+  returns 12 rows - Nina Patel (Legal, $125,000, 5th highest) is
+  dropped because departments has no Legal row. LEFT JOIN keeps
+  all 13. The top-3 list built on the INNER JOIN has 10 names,
+  not 11. Operations is the mirror trap: a department with no
+  employees at all. Portable correlated-subquery Nth highest:
+  N=3 -> $160,000, Karen White.
+
+Shared seed data for Day 52: the same company database as Days 35-51,
+unchanged - the seed is Day 51's seed verbatim (orders 8 rows $81,000
+with order 7 NULL, employees 13, crm_contacts 8 rows / 4 distinct
+emails, page_views 10,000 rows, online_orders 4 rows $57,000,
+store_orders 4 rows $29,000). Day 52 adds nothing to the seed: a
+data-quality check is a query that returns PASS or FAIL, run against
+the tables as they are. Every number below was checked against
+SQLite 3.45.1 in a prototype first:
+
+- Counts and NULLs (problem 1): COUNT(*) on orders is 8,
+  COUNT(amount) is 7 - one row is a NULL pending quote, 1 in 8,
+  12.5%. COUNT(*) counts rows, COUNT(amount) counts values. The
+  NULL is legitimate, so the check watches the rate, not the row:
+  PASS at a 20% threshold, FAIL at 10%.
+- Orphans (problem 2): every order's employee_id exists in
+  employees (0 orphans) and every assignment's employee and
+  project exist (0 and 0). Employees to departments: 1 orphan -
+  Nina Patel sits in Legal, and departments has no Legal row.
+  The join did not fail; the dimension is missing.
+- Duplicates (problem 3): crm_contacts holds 8 rows but only 4
+  distinct emails - David Kim 3 times, Frank Lopez twice, Irene
+  Novak twice, Grace Liu once. Half the table is a repeat. Orders
+  has 0 duplicate order_ids. Same check, two answers.
+- Ranges and distributions (problem 4): page_views holds 10,000
+  rows - 500 users at exactly 20 rows each, 2,000 per page,
+  3,333 purchases (33.33%), duration_ms 100 to 4,999, 0 NULLs,
+  0 outside 0..10,000 ms. Orders amounts run $5,000 to $25,000,
+  none zero or negative.
+- Reconciliation (problem 5): online_orders plus store_orders is
+  8 rows, $86,000. Orders is 8 rows, $81,000. Counts match;
+  totals differ by $5,000. The suspect: Frank Lopez, $5,000,
+  2026-02-02 - in both files. UNION ALL counts it twice
+  (8 rows); UNION counts it once (7). SQL flags it; a human
+  decides it.
+
+Shared seed data for Day 51: the same company database as Days 35-50,
+unchanged - the seed is Day 50's seed verbatim (orders 8 rows $81,000
+with order 7 NULL, employees 13, accounts David 5,000 / Frank 3,000 /
+Irene 8,000 with CHECK 0..10,000, transfer_log starts empty, autocommit
+connections). Day 51 adds nothing to the seed: the view, the audit
+table and the triggers are created by the problems themselves.
+
+Day 51 is about views, stored procedures and triggers. Every number
+below was checked against SQLite 3.45.1 in a prototype first:
+
+- View seller_region_sales (orders JOIN employees, GROUP BY seller,
+  region): 6 rows, SUM(total) $81,000. David East 2/$20,000, David
+  West 1/NULL (order 7 is the pending quote - COUNT counts the row,
+  SUM ignores the NULL), Frank East 1/$9,000, Frank West 2/$20,000,
+  Irene East 1/$25,000, Irene West 1/$7,000.
+- Freshness: INSERT order 9 (David, East, $11,000, 2026-03-05) and
+  the view moves - David East 3/$31,000, total $92,000. Calling the
+  view as a function fails: OperationalError 'no such function:
+  seller_region_sales'. Filter with WHERE instead.
+- Procedures: SQLite has none - CREATE PROCEDURE fails with
+  OperationalError 'near "PROCEDURE": syntax error'. The honest
+  SQLite equivalent is Day 50's transfer as one Python function
+  wrapping BEGIN/COMMIT: Irene -> David $2,000 commits (David
+  $7,000, Irene $6,000, one log row); the $8,000 overdraft fails
+  the CHECK and rolls back.
+- Audit trigger: AFTER INSERT ON orders logging to order_audit
+  (starts empty). INSERT order 10 -> 1 audit row. One two-row
+  INSERT -> 3 rows (the trigger fires once per row). An UPDATE
+  and a DELETE leave it at 3 - INSERT only, exactly as written.
+- Guardrails: PRAGMA recursive_triggers is 0 (OFF) by default. A
+  self-logging trigger on order_audit fires exactly once: 1 order
+  insert -> 2 audit rows ('INSERT' + 'SELF-LOG'), not forever.
+
+Shared seed data for Day 50: the same company database as Days 35-49,
+plus the two tables a transactions day needs - and one deliberate
+change to how connections behave.
+
+Day 50 is about transactions and isolation levels: ACID, BEGIN /
+COMMIT / ROLLBACK, isolation levels and locking. Two things are new:
+
+- accounts: (account_id, holder, balance) with
+  CHECK (balance >= 0 AND balance <= 10000) - a per-account floor
+  and cap. The floor makes an overdraft debit fail; the cap makes
+  an over-large credit fail. Both failures are what the problems
+  roll back from. Seeded: David Kim 5,000, Frank Lopez 3,000,
+  Irene Novak 8,000 - $16,000 total, and every transfer in this
+  day must conserve it (except the naive autocommit demo, where
+  money genuinely vanishes - that is the point).
+- transfer_log: starts EMPTY; each transfer writes one row
+  ('completed' or 'failed') inside the same transaction as the
+  money movement, so the log and the balances can never disagree.
+
+- AUTOCOMMIT connections: create_company_db now returns connections
+  with isolation_level=None, so every statement commits immediately
+  UNLESS the problem code wraps it in an explicit BEGIN ... COMMIT.
+  That is how production drivers behave, and it is what makes the
+  naive no-transaction transfer actually lose money instead of
+  being rescued by an implicit transaction. Every problem in this
+  day controls its transactions explicitly.
+
+- create_company_db_file(path): the same seeded database on disk,
+  for the two-connection problems (dirty reads, locking) - two
+  connections cannot share an in-memory database.
+
+Every number below was checked against SQLite 3.45.1 in a prototype
+before the problems were written:
+
+- Atomic transfer (problem 1): Irene -> David $2,000 commits:
+  balances {David 7,000, Frank 3,000, Irene 6,000}, one 'completed'
+  log row. Overdraft transfer David -> Frank $8,000 returns False:
+  balances unchanged, no new log row. Naive autocommit transfer
+  Irene -> David $6,000 on a fresh db: debit commits (Irene
+  $2,000), credit fails the cap (David would be $11,000) with
+  IntegrityError - $6,000 vanishes, total $16,000 -> $10,000.
+- Payroll (problem 2): three $1,000 credits commit together
+  ({6,000, 4,000, 9,000}, 3 log rows); a payroll whose third leg
+  breaks the cap rolls back entirely - balances and log unchanged.
+- Savepoints (problem 3): +1,000 David, savepoint, +6,000 David
+  fails -> ROLLBACK TO savepoint, +1,000 Frank, COMMIT: final
+  {6,000, 4,000, 8,000}.
+- Isolation (problem 4): WAL snapshot - a reader inside one
+  transaction sees 8,000 twice while a writer commits 9,000 in
+  between, then 9,000 after its own COMMIT. Shared-cache dirty
+  read - a default reader raises OperationalError 'database table
+  is locked', a read_uncommitted reader sees the uncommitted
+  9,000; after ROLLBACK both see 8,000.
+- Locking (problem 5): BEGIN IMMEDIATE holds the write lock; a
+  timeout=0 writer raises OperationalError 'database is locked';
+  after COMMIT a timeout=5 retry succeeds (David 5,101).
+
+Day 49 is about reading EXPLAIN QUERY PLAN and using indexes. On the
+8-row `orders` table SQLite scans everything no matter what - a scan
+of 8 rows is cheaper than any index lookup. Real plans need volume,
+so the new table is:
+
+- page_views: 10,000 rows, generated deterministically (no random):
+  id 1..10000, user_id cycles 1..500 (exactly 20 rows per user),
+  page cycles home/pricing/checkout/docs/blog (2,000 each),
+  country cycles US/GB/DE/IN/BR (2,000 each), event_type cycles
+  view/click/purchase (purchase 3,333), viewed_at spread over
+  Feb 2026, duration_ms a deterministic 100..4999 spread.
+
+Every plan string and every count below was checked against SQLite
+3.45.1 with NO ANALYZE run - the planner picks the index on its
+own for selective equalities, and refuses it exactly where the
+day's traps say it should:
+
+- No index, `WHERE user_id = 42` (20 rows): ['SCAN page_views'].
+- Index on (user_id): ['SEARCH page_views USING INDEX
+  idx_page_views_user (user_id=?)'].
+- Index on (user_id, page), `user_id = 1 AND page = 'home'`
+  (20 rows): ['SEARCH page_views USING INDEX
+  idx_page_views_user_page (user_id=? AND page=?)']; the same
+  index with `page = 'home'` alone (2,000 rows): ['SCAN
+  page_views'] - leftmost column missing, no skip-scan (500
+  distinct users is far too many to dive).
+- Index on (user_id, duration_ms), `SELECT duration_ms ... WHERE
+  user_id = 42`: ['SEARCH page_views USING COVERING INDEX
+  idx_page_views_cover (user_id=?)']; `SELECT *` with the same
+  index: ['SEARCH page_views USING INDEX idx_page_views_cover
+  (user_id=?)'] - the star breaks the cover.
+- Index on (page), `page LIKE '%check%'` (2,000 rows): ['SCAN
+  page_views']; even `page LIKE 'check%'` scans - LIKE is
+  case-insensitive by default, so a plain B-tree index cannot
+  serve it (fix: an index on page COLLATE NOCASE, or GLOB).
+- Index on (country), `UPPER(country) = 'US'` (2,000 rows):
+  ['SCAN page_views'] - a function on the indexed column hides
+  the value from the B-tree; plain `country = 'US'` with the
+  same index: ['SEARCH page_views USING INDEX
+  idx_page_views_country (country=?)'].
+
+Shared seed data for Day 48: the same company database as Days 35-47,
+plus one event stream and the two tables an incremental model needs.
+
+Day 48 is about incremental models and watermarking. A full rebuild
+re-reads everything; an incremental load reads only what is new since
+the watermark - the MAX(event_ts) of the last successful load. The
+trap is late data: an event whose event_ts is before the watermark
+but which arrived after the load ran. The new tables are:
+
+- order_events: 10 rows, the same 8 orders plus two more, as
+  timestamped events with an arrival time. Event 9 is the late row:
+  event_ts 2026-02-11 08:00, arrived_at 2026-02-15 07:30 - its
+  event time is before load 1's watermark, but it arrived after
+  load 1 ran.
+- load_state: starts EMPTY; each load writes the model's watermark.
+- mart_daily_sales: starts EMPTY; loads fill it, keyed by
+  (sale_date, seller).
+
+Every number below was checked against SQLite:
+
+- Full rebuild (group by DATE(event_ts), seller): 10 rows, $102,000.
+- Load 1 (arrived_at <= '2026-02-12 18:00'): 6 events, $72,000;
+  watermark = MAX(event_ts) = '2026-02-12 13:30'.
+- Naive load 2 (event_ts > watermark, arrived by '2026-02-18 18:00'):
+  3 events, $26,000 (Feb 14 Frank $9,000; Feb 16 David $11,000;
+  Feb 18 Irene $6,000). Mart after loads 1+2: 9 rows, $98,000 -
+  event 9 ($4,000) is missing, so the mart is $4,000 short of the
+  $102,000 source total.
+- Lookback 3 days (event_ts > datetime(watermark, '-3 days') =
+  '2026-02-09 13:30'): 6 events, $42,000 (events 5, 6, 7, 8, 9,
+  10). Delete the mart window sale_date >= '2026-02-09' and
+  re-insert the window: mart 10 rows, $102,000; running the
+  window twice gives the same mart (idempotent). Watermark
+  advances to '2026-02-18 15:45'.
+
+``create_company_db`` returns a fresh in-memory connection per call,
+so tests stay independent.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+
+DEPARTMENTS = [
+    # (dept_name, location, budget)
+    ("Engineering", "San Francisco", 5000000),
+    ("Sales", "New York", 3000000),
+    ("Data", "Austin", 2500000),
+    ("HR", "Remote", 1000000),
+    ("Operations", "Chicago", 2000000),
+]
+
+EMPLOYEES = [
+    # (id, name, department, title, salary, manager_id)
+    (1, "Grace Liu", "Engineering", "VP Engineering", 190000, None),
+    (2, "Alice Chen", "Engineering", "Senior Data Engineer", 145000, 1),
+    (3, "Bob Martinez", "Engineering", "Data Engineer", 110000, 1),
+    (4, "Carol Davis", "Engineering", "Data Engineer", 112000, 1),
+    (5, "Henry Wong", "Engineering", "Data Engineer", 110000, 1),
+    (6, "David Kim", "Sales", "Account Executive", 95000, 8),
+    (7, "Frank Lopez", "Sales", "Account Executive", 98000, 8),
+    (8, "Irene Novak", "Sales", "VP Sales", 175000, None),
+    (9, "Jack Thompson", "Data", "Analytics Engineer", 120000, 10),
+    (10, "Karen White", "Data", "Head of Data", 160000, None),
+    (11, "Leo Garcia", "HR", "Recruiter", 75000, 12),
+    (12, "Mia Brown", "HR", "HR Manager", 105000, None),
+    (13, "Nina Patel", "Legal", "Counsel", 125000, None),
+]
+
+PROJECTS = [
+    # (project_id, project_name, status)
+    (1, "Apollo", "active"),
+    (2, "Beacon", "active"),
+    (3, "Cypress", "completed"),
+    (4, "Delta", "planning"),
+]
+
+ASSIGNMENTS = [
+    # (employee_id, project_id, hours)
+    (2, 1, 20),  # Alice -> Apollo
+    (2, 2, 15),  # Alice -> Beacon
+    (3, 1, 10),  # Bob -> Apollo
+    (4, 1, 5),  # Carol -> Apollo
+    (4, 3, 8),  # Carol -> Cypress
+    (1, 2, 12),  # Grace -> Beacon
+    (9, 3, 20),  # Jack -> Cypress
+    (6, 2, 6),  # David -> Beacon
+]
+
+PROJECT_TAGS = [
+    # (project_id, tag)
+    (1, "ml"),
+    (1, "realtime"),  # Apollo has TWO tags -> fanout doubling
+    (2, "streaming"),
+    (3, "batch"),
+]
+
+ORDERS = [
+    # (order_id, employee_id, region, amount, order_date)
+    # amount NULL on order 7: a pending quote, not a zero sale.
+    (1, 6, "East", 12000, "2026-01-05"),  # David
+    (2, 6, "East", 8000, "2026-01-12"),  # David
+    (3, 7, "West", 15000, "2026-01-20"),  # Frank
+    (4, 7, "West", 5000, "2026-02-02"),  # Frank
+    (5, 8, "East", 25000, "2026-02-10"),  # Irene
+    (6, 8, "West", 7000, "2026-02-15"),  # Irene
+    (7, 6, "West", None, "2026-02-20"),  # David, pending quote
+    (8, 7, "East", 9000, "2026-03-01"),  # Frank
+]
+
+
+SCORES = [
+    # (name, score_text) — scores stored as TEXT on purpose.
+    ("Priya", "9"),
+    ("Quinn", "10"),
+    ("Rosa", "100"),
+    ("Sam", "20"),
+    ("Tara", "7"),
+]
+
+STAGED_ORDERS = [
+    # (order_id, amount_text) — the Day 38 orders, amounts as TEXT.
+    (1, "12000"),
+    (2, "8000"),
+    (3, "15000"),
+    (4, "5000"),
+    (5, "25000"),
+    (6, "7000"),
+    (7, None),  # David, pending quote — still NULL
+    (8, "9000"),
+]
+
+EMPLOYEE_REFS = [
+    # (id_text, code) — plain text ids next to zero-padded HR codes.
+    (str(i), f"{i:03d}")
+    for i in range(1, 14)
+]
+
+RAW_AMOUNTS = [
+    # (raw_text,) — dirty strings a CAST has to chew on.
+    ("12000",),
+    ("12,500",),
+    ("12.9",),
+    ("abc",),
+    ("",),
+]
+
+STAGED_RAW = [
+    # (order_id, customer_raw, amount_text, date_text, region_raw)
+    # The same 8 orders as `orders`, loaded dirty: spaces, mixed case,
+    # commas, a dollar sign, an 'N/A' sentinel, three date formats.
+    (1, "  David Kim ", "12,000", "2026-01-05", "east "),
+    (2, "david kim", "8000", "01/12/2026", "EAST"),
+    (3, "Frank Lopez", "15,000", "Jan 20, 2026", "west"),
+    (4, "FRANK LOPEZ ", "5,000", "2026-02-02", " West"),
+    (5, "Irene Novak", "$25,000", "02/10/2026", "EAST"),
+    (6, "irene novak", "7000", "Feb 15, 2026", "west "),
+    (7, "David Kim", "N/A", "2026-02-20", "WEST"),
+    (8, "Frank Lopez", "9,000", "03/01/2026", "east"),
+]
+
+NEWSLETTER = [
+    # (email,) — newsletter signups.
+    ("alice@acme.example",),
+    ("bob@acme.example",),
+    ("carol@acme.example",),
+    ("david@acme.example",),
+    ("grace@acme.example",),
+]
+
+WEBINAR = [
+    # (email,) — webinar registrations; 3 overlap with newsletter.
+    ("carol@acme.example",),
+    ("david@acme.example",),
+    ("frank@acme.example",),
+    ("grace@acme.example",),
+    ("henry@acme.example",),
+]
+
+UNSUBSCRIBED = [
+    # (email,) — opted out; both are in the newsletter/webinar overlap.
+    ("david@acme.example",),
+    ("grace@acme.example",),
+]
+
+ONLINE_ORDERS = [
+    # (customer, amount, order_date) — 4 rows, $57,000.
+    ("David Kim", 12000, "2026-01-05"),
+    ("Frank Lopez", 15000, "2026-01-20"),
+    ("Irene Novak", 25000, "2026-02-10"),
+    ("Frank Lopez", 5000, "2026-02-02"),
+]
+
+STORE_ORDERS = [
+    # (customer, amount, order_date) — 4 rows, $29,000. Frank Lopez
+    # bought $5,000 of product on 2026-02-02 in store AND online:
+    # two real purchases, one identical-looking row.
+    ("Frank Lopez", 5000, "2026-02-02"),
+    ("David Kim", 8000, "2026-01-12"),
+    ("Irene Novak", 7000, "2026-02-15"),
+    ("Frank Lopez", 9000, "2026-03-01"),
+]
+
+COMPONENTS = [
+    # (parent, child, qty_per_parent, unit_cost) - unit_cost is
+    # NULL for assemblies (their cost is the sum of their children)
+    # and set for leaf parts only.
+    ("Laptop", "Screen", 1, None),
+    ("Laptop", "Keyboard", 1, None),
+    ("Laptop", "Memory", 2, None),
+    ("Laptop", "Battery", 1, None),
+    ("Laptop", "Chassis", 1, None),
+    ("Screen", "Glass", 1, 40.0),
+    ("Screen", "Backlight", 2, 5.0),
+    ("Keyboard", "Keycap", 60, 0.5),
+    ("Memory", "Chip", 8, 6.0),
+    ("Battery", "Cell", 4, 8.0),
+    ("Chassis", "Screw", 12, 0.1),
+]
+
+MONTHLY_WIDE = [
+    # (name, jan, feb, mar) - the pivoted seller x month shape,
+    # NULL where a seller had no priced sale that month.
+    ("David Kim", 20000, None, None),
+    ("Frank Lopez", 15000, 5000, 9000),
+    ("Irene Novak", None, 32000, None),
+]
+CRM_CONTACTS = [
+    # (id, name, email, source, created) - the messy CRM import.
+    # David 3x, Frank 2x, Irene 2x, Grace 1x: 8 rows, 4 people.
+    (1, "David Kim", "david@acme.example", "web", "2026-01-05"),
+    (2, "David Kim", "david@acme.example", "import", "2026-01-06"),
+    (3, "Frank Lopez", "frank@acme.example", "web", "2026-01-05"),
+    (4, "Frank Lopez", "frank@acme.example", "import", "2026-01-07"),
+    (5, "Irene Novak", "irene@acme.example", "web", "2026-01-05"),
+    (6, "Irene Novak", "irene@acme.example", "web", "2026-01-05"),
+    (7, "David Kim", "david@acme.example", "referral", "2026-01-08"),
+    (8, "Grace Liu", "grace@acme.example", "web", "2026-01-05"),
+]
+
+
+
+
+
+DIM_EMPLOYEE_SCD = [
+    # (employee_id, name, department, region, salary, previous_region,
+    #  valid_from, valid_to, is_current) - all current on 2026-01-01.
+    (6, "David Kim", "Sales", "East", 95000, None, "2026-01-01", "9999-12-31", 1),
+    (7, "Frank Lopez", "Sales", "West", 98000, None, "2026-01-01", "9999-12-31", 1),
+    (8, "Irene Novak", "Sales", "East", 175000, None, "2026-01-01", "9999-12-31", 1),
+]
+
+STG_EMPLOYEE_CHANGES = [
+    # (employee_id, name, department, region, salary, change_type,
+    #  effective_date) - the 2026-03-01 batch: David Type 1, Frank
+    #  Type 2, Irene Type 3, Grace new. Grace is VP Engineering in
+    #  San Francisco, so region West.
+    (6, "David Kim", "Sales", "East", 96000, "type1", "2026-03-01"),
+    (7, "Frank Lopez", "Data", "West", 115000, "type2", "2026-03-01"),
+    (8, "Irene Novak", "Sales", "West", 175000, "type3", "2026-03-01"),
+    (1, "Grace Liu", "Engineering", "West", 190000, "new", "2026-03-01"),
+]
+
+ORDER_EVENTS = [
+    # (event_id, seller, region, amount, event_ts, arrived_at)
+    # The same 8 orders as `orders` (new amounts for the two extra
+    # events), as timestamped events. Event 9 is the LATE row: its
+    # event time (2026-02-11 08:00) is before load 1's watermark,
+    # but it arrived (2026-02-15 07:30) after load 1 ran.
+    (1, "David Kim", "East", 12000, "2026-02-01 09:12", "2026-02-01 09:15"),
+    (2, "Frank Lopez", "West", 15000, "2026-02-03 14:40", "2026-02-03 14:42"),
+    (3, "Irene Novak", "East", 25000, "2026-02-05 11:05", "2026-02-05 11:06"),
+    (4, "David Kim", "East", 8000, "2026-02-08 16:20", "2026-02-08 16:21"),
+    (5, "Frank Lopez", "West", 5000, "2026-02-10 10:00", "2026-02-10 10:01"),
+    (6, "Irene Novak", "West", 7000, "2026-02-12 13:30", "2026-02-12 13:31"),
+    (7, "Frank Lopez", "East", 9000, "2026-02-14 09:00", "2026-02-14 09:02"),
+    (8, "David Kim", "West", 11000, "2026-02-16 12:00", "2026-02-16 12:01"),
+    (9, "David Kim", "East", 4000, "2026-02-11 08:00", "2026-02-15 07:30"),
+    (10, "Irene Novak", "East", 6000, "2026-02-18 15:45", "2026-02-18 15:46"),
+]
+
+# Day 49: the big table. Deterministic cycles, no random, so every
+# count is exact: 500 users x 20 rows, 5 pages x 2,000, 5 countries
+# x 2,000, 3 event types (purchase 3,333).
+PAGES = ["home", "pricing", "checkout", "docs", "blog"]
+COUNTRIES = ["US", "GB", "DE", "IN", "BR"]
+EVENT_TYPES = ["view", "click", "purchase"]
+
+
+def page_view_rows(n: int = 10000) -> list[tuple]:
+    """The 10,000 page_views rows: id, user_id, page, country,
+    event_type, viewed_at, duration_ms."""
+    return [
+        (
+            i,
+            ((i - 1) % 500) + 1,
+            PAGES[(i - 1) % 5],
+            COUNTRIES[(i - 1) % 5],
+            EVENT_TYPES[(i - 1) % 3],
+            f"2026-02-{((i - 1) % 28) + 1:02d} {((i - 1) % 24):02d}:00:00",
+            100 + ((i * 37) % 4900),
+        )
+        for i in range(1, n + 1)
+    ]
+
+
+ACCOUNTS = [
+    # (account_id, holder, balance) - floor 0, cap 10,000 (see CHECK).
+    (1, "David Kim", 5000),
+    (2, "Frank Lopez", 3000),
+    (3, "Irene Novak", 8000),
+]
+
+
+def create_company_db(path: str = ":memory:") -> sqlite3.Connection:
+    """Build the seeded company database.
+
+    Autocommit mode (isolation_level=None): every statement commits
+    immediately unless the caller wraps it in an explicit BEGIN ...
+    COMMIT. Pass a file path for the on-disk database the
+    two-connection problems need, or a shared-cache URI
+    (file:...?mode=memory&cache=shared) for the dirty-read problem -
+    two connections cannot share an in-memory database any other way.
+    """
+    conn = sqlite3.connect(path, isolation_level=None, uri=True)
+    conn.execute(
+        """CREATE TABLE departments (
+            dept_name TEXT PRIMARY KEY, location TEXT NOT NULL, budget INTEGER NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE employees (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL, department TEXT NOT NULL,
+            title TEXT NOT NULL, salary INTEGER NOT NULL, manager_id INTEGER)"""
+    )
+    conn.execute(
+        """CREATE TABLE projects (
+            project_id INTEGER PRIMARY KEY, project_name TEXT NOT NULL,
+            status TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE assignments (
+            employee_id INTEGER NOT NULL, project_id INTEGER NOT NULL,
+            hours INTEGER NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE project_tags (
+            project_id INTEGER NOT NULL, tag TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE orders (
+            order_id INTEGER PRIMARY KEY, employee_id INTEGER NOT NULL,
+            region TEXT NOT NULL, amount INTEGER, order_date TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE scores (
+            name TEXT NOT NULL, score_text TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE staged_orders (
+            order_id INTEGER PRIMARY KEY, amount_text TEXT)"""
+    )
+    conn.execute(
+        """CREATE TABLE employee_refs (
+            id_text TEXT NOT NULL, code TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE raw_amounts (
+            raw_text TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE staged_raw (
+            order_id INTEGER PRIMARY KEY, customer_raw TEXT NOT NULL,
+            amount_text TEXT NOT NULL, date_text TEXT NOT NULL,
+            region_raw TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE newsletter (
+            email TEXT PRIMARY KEY)"""
+    )
+    conn.execute(
+        """CREATE TABLE webinar (
+            email TEXT PRIMARY KEY)"""
+    )
+    conn.execute(
+        """CREATE TABLE unsubscribed (
+            email TEXT PRIMARY KEY)"""
+    )
+    conn.execute(
+        """CREATE TABLE online_orders (
+            customer TEXT NOT NULL, amount INTEGER NOT NULL,
+            order_date TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE store_orders (
+            customer TEXT NOT NULL, amount INTEGER NOT NULL,
+            order_date TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE components (
+            parent TEXT NOT NULL, child TEXT NOT NULL,
+            qty INTEGER NOT NULL, unit_cost REAL)"""
+    )
+    conn.execute(
+        """CREATE TABLE monthly_sales_wide (
+            name TEXT PRIMARY KEY, jan INTEGER, feb INTEGER, mar INTEGER)"""
+    )
+    conn.execute(
+        """CREATE TABLE dim_employee_scd (
+            employee_id INTEGER NOT NULL, name TEXT NOT NULL,
+            department TEXT NOT NULL, region TEXT NOT NULL,
+            salary INTEGER NOT NULL, previous_region TEXT,
+            valid_from TEXT NOT NULL, valid_to TEXT NOT NULL,
+            is_current INTEGER NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE stg_employee_changes (
+            employee_id INTEGER NOT NULL, name TEXT NOT NULL,
+            department TEXT NOT NULL, region TEXT NOT NULL,
+            salary INTEGER NOT NULL, change_type TEXT NOT NULL,
+            effective_date TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE crm_contacts (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL,
+            email TEXT NOT NULL, source TEXT NOT NULL,
+            created TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE order_events (
+            event_id INTEGER PRIMARY KEY, seller TEXT NOT NULL,
+            region TEXT NOT NULL, amount INTEGER NOT NULL,
+            event_ts TEXT NOT NULL, arrived_at TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE load_state (
+            model TEXT PRIMARY KEY, watermark TEXT NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE mart_daily_sales (
+            sale_date TEXT NOT NULL, seller TEXT NOT NULL,
+            total INTEGER NOT NULL,
+            PRIMARY KEY (sale_date, seller))"""
+    )
+    conn.execute(
+        """CREATE TABLE page_views (
+            id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+            page TEXT NOT NULL, country TEXT NOT NULL,
+            event_type TEXT NOT NULL, viewed_at TEXT NOT NULL,
+            duration_ms INTEGER NOT NULL)"""
+    )
+    conn.execute(
+        """CREATE TABLE accounts (
+            account_id INTEGER PRIMARY KEY, holder TEXT NOT NULL,
+            balance INTEGER NOT NULL,
+            CHECK (balance >= 0 AND balance <= 10000))"""
+    )
+    conn.execute(
+        """CREATE TABLE transfer_log (
+            transfer_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            from_account INTEGER, to_account INTEGER,
+            amount INTEGER NOT NULL, status TEXT NOT NULL)"""
+    )
+    conn.executemany("INSERT INTO departments VALUES (?, ?, ?)", DEPARTMENTS)
+    conn.executemany("INSERT INTO employees VALUES (?, ?, ?, ?, ?, ?)", EMPLOYEES)
+    conn.executemany("INSERT INTO projects VALUES (?, ?, ?)", PROJECTS)
+    conn.executemany("INSERT INTO assignments VALUES (?, ?, ?)", ASSIGNMENTS)
+    conn.executemany("INSERT INTO project_tags VALUES (?, ?)", PROJECT_TAGS)
+    conn.executemany("INSERT INTO orders VALUES (?, ?, ?, ?, ?)", ORDERS)
+    conn.executemany("INSERT INTO scores VALUES (?, ?)", SCORES)
+    conn.executemany("INSERT INTO staged_orders VALUES (?, ?)", STAGED_ORDERS)
+    conn.executemany("INSERT INTO employee_refs VALUES (?, ?)", EMPLOYEE_REFS)
+    conn.executemany("INSERT INTO raw_amounts VALUES (?)", RAW_AMOUNTS)
+    conn.executemany("INSERT INTO staged_raw VALUES (?, ?, ?, ?, ?)", STAGED_RAW)
+    conn.executemany("INSERT INTO newsletter VALUES (?)", NEWSLETTER)
+    conn.executemany("INSERT INTO webinar VALUES (?)", WEBINAR)
+    conn.executemany("INSERT INTO unsubscribed VALUES (?)", UNSUBSCRIBED)
+    conn.executemany("INSERT INTO online_orders VALUES (?, ?, ?)", ONLINE_ORDERS)
+    conn.executemany("INSERT INTO store_orders VALUES (?, ?, ?)", STORE_ORDERS)
+    conn.executemany("INSERT INTO components VALUES (?, ?, ?, ?)", COMPONENTS)
+    conn.executemany("INSERT INTO monthly_sales_wide VALUES (?, ?, ?, ?)", MONTHLY_WIDE)
+    conn.executemany("INSERT INTO crm_contacts VALUES (?, ?, ?, ?, ?)", CRM_CONTACTS)
+    conn.executemany("INSERT INTO dim_employee_scd VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", DIM_EMPLOYEE_SCD)
+    conn.executemany("INSERT INTO stg_employee_changes VALUES (?, ?, ?, ?, ?, ?, ?)", STG_EMPLOYEE_CHANGES)
+    conn.executemany("INSERT INTO order_events VALUES (?, ?, ?, ?, ?, ?)", ORDER_EVENTS)
+    conn.executemany("INSERT INTO page_views VALUES (?, ?, ?, ?, ?, ?, ?)", page_view_rows())
+    conn.executemany("INSERT INTO accounts VALUES (?, ?, ?)", ACCOUNTS)
+    # transfer_log starts EMPTY: transfers write it.
+    # load_state and mart_daily_sales start EMPTY: loads fill them.
+    conn.execute("CREATE INDEX idx_employees_salary ON employees(salary)")
+    conn.commit()
+    return conn
+
+
+def create_company_db_file(path: str) -> sqlite3.Connection:
+    """Build the seeded company database on disk at `path`.
+
+    Same content as create_company_db, but a real file, so two
+    connections can open it at once - the dirty-read and locking
+    problems need that. The caller owns closing it.
+    """
+    return create_company_db(path)
+
+
+if __name__ == "__main__":
+    conn = create_company_db()
+    for table in ("departments", "employees", "projects", "assignments", "project_tags", "orders",
+                  "scores", "staged_orders", "employee_refs", "raw_amounts", "staged_raw",
+                  "newsletter", "webinar", "unsubscribed", "online_orders", "store_orders",
+                  "components", "monthly_sales_wide", "crm_contacts",
+                  "dim_employee_scd", "stg_employee_changes",
+                  "order_events", "load_state", "mart_daily_sales",
+                  "page_views", "accounts", "transfer_log"):
+        count = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        print(f"{table}: {count} rows")
